@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <title>2026 World Cup - Global Fan Guide</title>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        :root { --primary-blue: #1a73e8; --metro-red: #e53935; --light-bg: #f8f9fa; }
+        body { margin: 0; padding: 0; font-family: 'Roboto', sans-serif; background: var(--light-bg); display: flex; flex-direction: column; height: 100vh; }
+        
+        .lang-switcher { 
+            background: #ffffff; padding: 10px; display: flex; overflow-x: auto; 
+            gap: 10px; border-bottom: 1px solid #ddd; min-height: 40px;
+        }
+        .lang-btn { 
+            padding: 6px 12px; font-size: 12px; border-radius: 20px; border: 1px solid #ddd; 
+            background: white; white-space: nowrap; cursor: pointer; font-weight: bold;
+        }
+        .lang-btn.active { background: var(--primary-blue); color: white; border-color: var(--primary-blue); }
+
+        /* Mapa je sada fleksibilna, ne zauzima pola ekrana na silu */
+        #map { height: 35vh; min-height: 250px; width: 100%; border-bottom: 3px solid var(--primary-blue); }
+        
+        .ui-container { padding: 10px; flex: 1; overflow-y: auto; }
+        .section-label { font-size: 11px; font-weight: bold; color: #666; margin: 10px 0 5px 5px; display: block; text-transform: uppercase; }
+        
+        .btn-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 6px; margin-bottom: 10px; }
+        .poi-grid { grid-template-columns: 1fr 1fr; }
+        
+        button { background: white; border: 1px solid #ddd; padding: 10px 4px; border-radius: 8px; font-size: 11px; font-weight: bold; cursor: pointer; transition: 0.2s; }
+        button:active, button.active-btn { background: var(--primary-blue); color: white; border-color: #0d47a1; }
+        
+        .footer { text-align: center; font-size: 10px; color: #999; padding: 20px; }
+        .lang-switcher::-webkit-scrollbar { display: none; }
+    </style>
+</head>
+<body>
+
+<div class="lang-switcher">
+    <button class="lang-btn active" onclick="setLanguage('en')">English 🇺🇸</button>
+    <button class="lang-btn" onclick="setLanguage('es')">Español 🇲🇽</button>
+    <button class="lang-btn" onclick="setLanguage('pt')">Português 🇧🇷</button>
+    <button class="lang-btn" onclick="setLanguage('fr')">Français 🇫🇷</button>
+    <button class="lang-btn" onclick="setLanguage('de')">Deutsch 🇩🇪</button>
+    <button class="lang-btn" onclick="setLanguage('it')">Italiano 🇮🇹</button>
+    <button class="lang-btn" onclick="setLanguage('mk')">MK/SRB 🇲🇰</button>
+</div>
+
+<div id="map"></div>
+
+<div class="ui-container">
+    <span class="section-label" id="label-country">1. Filter Country:</span>
+    <div class="btn-grid">
+        <button onclick="filterByCountry('all')" id="btn-all" class="active-btn">All</button>
+        <button onclick="filterByCountry('USA')">USA</button>
+        <button onclick="filterByCountry('CAN')">Canada</button>
+        <button onclick="filterByCountry('MEX')">Mexico</button>
+    </div>
+
+    <span class="section-label" id="label-city">2. Select Host City:</span>
+    <div class="btn-grid" id="city-list"></div>
+
+    <span class="section-label" id="label-nav">3. Navigation:</span>
+    <div class="btn-grid poi-grid" id="poi-buttons">
+        </div>
+
+    <div class="footer" id="footer-text">Unofficial Fan Guide 2026.</div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+    const translations = {
+        en: { country: "1. Filter Country:", city: "2. Select City:", nav: "3. Navigation:", metro: "🚇 Metro", airport: "✈️ Airport", stores: "🛍️ Stores", atm: "🏧 ATM", taxi: "🚕 Taxi", wc: "🚻 Toilets", hotel: "🏨 Hotels", medical: "🏥 Medical", alert: "Select a city first!" },
+        es: { country: "1. Filtrar País:", city: "2. Seleccionar Ciudad:", nav: "3. Navegación:", metro: "🚇 Metro", airport: "✈️ Aeropuerto", stores: "🛍️ Tiendas", atm: "🏧 Cajero", taxi: "🚕 Taxi", wc: "🚻 Baños", hotel: "🏨 Hoteles", medical: "🏥 Médico", alert: "¡Selecciona una ciudad!" },
+        mk: { country: "1. Филтрирај држава:", city: "2. Избери град:", nav: "3. Навигација:", metro: "🚇 Метро", airport: "✈️ Аеродром", stores: "🛍️ Продавници", atm: "🏧 Банкомат", taxi: "🚕 Такси", wc: "🚻 Тоалет", hotel: "🏨 Хотели", medical: "🏥 Медицински", alert: "Избери град прво!" },
+        // ... ostali jezici se dodaju ovde na isti način
+    };
+
+    const hosts = [
+        { city: "New York/NJ", country: "USA", coords: [40.8128, -74.0742], stadium: "MetLife Stadium" },
+        { city: "Los Angeles", country: "USA", coords: [33.9535, -118.3387], stadium: "SoFi Stadium" },
+        { city: "Dallas", country: "USA", coords: [32.7473, -97.0945], stadium: "AT&T Stadium" },
+        { city: "Mexico City", country: "MEX", coords: [19.3029, -99.1505], stadium: "Estadio Azteca" },
+        { city: "Toronto", country: "CAN", coords: [43.6333, -79.4186], stadium: "BMO Field" },
+        { city: "Miami", country: "USA", coords: [25.9580, -80.2389], stadium: "Hard Rock Stadium" },
+        { city: "Vancouver", country: "CAN", coords: [49.2768, -123.1084], stadium: "BC Place" },
+        { city: "Monterrey", country: "MEX", coords: [25.6691, -100.2436], stadium: "Estadio BBVA" },
+        { city: "Guadalajara", country: "MEX", coords: [20.6817, -103.4628], stadium: "Estadio Akron" },
+        { city: "Atlanta", country: "USA", coords: [33.7553, -84.4012], stadium: "Mercedes-Benz Stadium" },
+        { city: "Philadelphia", country: "USA", coords: [39.9008, -75.1675], stadium: "Lincoln Financial Field" },
+        { city: "Seattle", country: "USA", coords: [47.5952, -122.3316], stadium: "Lumen Field" },
+        { city: "San Francisco", country: "USA", coords: [37.4033, -121.9694], stadium: "Levi's Stadium" },
+        { city: "Boston", country: "USA", coords: [42.0909, -71.2643], stadium: "Gillette Stadium" },
+        { city: "Houston", country: "USA", coords: [29.6847, -95.4082], stadium: "NRG Stadium" },
+        { city: "Kansas City", country: "USA", coords: [39.0489, -94.4839], stadium: "Arrowhead Stadium" }
+    ];
+
+    let currentLang = 'en';
+    let currentCity = null;
+    let markers = [];
+    const map = L.map('map').setView([37, -95], 3);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+
+    function setLanguage(lang) {
+        currentLang = lang;
+        // Označi aktivno dugme za jezik
+        document.querySelectorAll('.lang-btn').forEach(b => {
+            b.classList.remove('active');
+            if(b.getAttribute('onclick').includes(`'${lang}'`)) b.classList.add('active');
+        });
+        
+        // Prevedi tekstove
+        const t = translations[lang] || translations['en'];
+        document.getElementById('label-country').innerText = t.country;
+        document.getElementById('label-city').innerText = t.city;
+        document.getElementById('label-nav').innerText = t.nav;
+        
+        renderPOIs();
+        renderCities('all');
+        displayMarkers('all');
+    }
+
+    function renderPOIs() {
+        const grid = document.getElementById('poi-buttons');
+        const t = translations[currentLang] || translations['en'];
+        grid.innerHTML = `
+            <button onclick="navTo('metro station')">${t.metro}</button>
+            <button onclick="navTo('airport')">${t.airport}</button>
+            <button onclick="navTo('supermarket')">${t.stores}</button>
+            <button onclick="navTo('atm')">${t.atm}</button>
+            <button onclick="navTo('taxi stand')">${t.taxi}</button>
+            <button onclick="navTo('public toilet')">${t.wc}</button>
+            <button onclick="navTo('hotel')">${t.hotel}</button>
+            <button onclick="navTo('hospital')">${t.medical}</button>
+        `;
+    }
+
+    function renderCities(f) {
+        const list = document.getElementById('city-list');
+        list.innerHTML = '';
+        const filtered = f === 'all' ? hosts : hosts.filter(h => h.country === f);
+        filtered.forEach(h => {
+            let b = document.createElement('button');
+            b.innerText = h.city;
+            b.className = 'city-btn';
+            b.onclick = () => { 
+                currentCity = h; 
+                map.setView(h.coords, 14);
+                document.querySelectorAll('.city-btn').forEach(btn => btn.classList.remove('active-btn'));
+                b.classList.add('active-btn');
+                map.invalidateSize();
+            };
+            list.appendChild(b);
+        });
+    }
+
+    function displayMarkers(f) {
+        markers.forEach(m => map.removeLayer(m));
+        markers = [];
+        const filtered = f === 'all' ? hosts : hosts.filter(h => h.country === f);
+        filtered.forEach(h => {
+            const m = L.marker(h.coords).addTo(map);
+            m.bindPopup(`<b>${h.stadium}</b>`);
+            markers.push(m);
+        });
+    }
+
+    function navTo(cat) {
+        if(!currentCity) { alert(translations[currentLang].alert); return; }
+        window.open(`https://www.google.com/maps/search/${cat}+near+${currentCity.stadium}+${currentCity.city}`, '_blank');
+    }
+
+    function filterByCountry(c) {
+        displayMarkers(c);
+        renderCities(c);
+        document.querySelectorAll('#btn-all, button[onclick^="filterByCountry"]').forEach(b => b.classList.remove('active-btn'));
+        event.currentTarget.classList.add('active-btn');
+    }
+
+    // Pokreni aplikaciju sa engleskim jezikom po defaultu
+    setLanguage('en');
+    setTimeout(() => map.invalidateSize(), 200);
+</script>
+</body>
+</html>
